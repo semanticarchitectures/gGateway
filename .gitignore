@@ -1,0 +1,32 @@
+# Rust
+**/target/
+Cargo.lock
+
+# Go
+*.exe
+*.out
+bin/
+
+# Generated dev certificates & keys
+certs/
+*.key
+*.pem
+*.crt
+*.csr
+*.srl
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS & Editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
