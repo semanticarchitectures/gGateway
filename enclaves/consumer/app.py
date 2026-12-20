@@ -69,13 +69,16 @@ def emit_otel_span(name: str, trace_id: str, span_id: str, start_ns: int, end_ns
         pass
 
 
-def send_query(payload: dict, path: str = "/api/v1/query") -> tuple[int, str, dict, str]:
+def send_query(payload: dict, path: str = "/api/v1/query", extra_headers: dict | None = None) -> tuple[int, str, dict, str]:
     tp, trace_id, span_id = new_traceparent()
     start_ns = time.time_ns()
+    req_headers = {"Content-Type": "application/json", "traceparent": tp}
+    if extra_headers:
+        req_headers.update(extra_headers)
     req = urllib.request.Request(
         f"{GATEWAY_B_URL}{path}",
         data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "traceparent": tp},
+        headers=req_headers,
         method="POST",
     )
     try:
@@ -152,6 +155,68 @@ def check_fail_closed() -> int:
     return 0
 
 
+def check_shed_low() -> int:
+    status, body, headers, trace_id = send_query(
+        {
+            "consumer_id": "enclave-b-batch",
+            "dataset": "customer_summary",
+            "purpose": "analytics",
+        },
+        extra_headers={"x-ggateway-priority": "low"},
+    )
+    print(json.dumps({"check": "shed-low", "status": status, "shed": headers.get("x-ggateway-shed"), "trace_id": trace_id, "body": body}))
+    assert status == 429, f"Expected 429 local load-shedding for low priority, got {status}: {body}"
+    assert headers.get("x-ggateway-shed") == "local-backpressure", f"Missing local shed header: {headers}"
+    return 0
+
+
+def check_pass_critical() -> int:
+    status, body, headers, trace_id = send_query(
+        {
+            "consumer_id": "enclave-b-critical",
+            "dataset": "customer_summary",
+            "purpose": "operations",
+        },
+        extra_headers={"x-ggateway-priority": "critical"},
+    )
+    print(json.dumps({"check": "pass-critical", "status": status, "trace_id": trace_id, "policy_hash": headers.get("x-ggateway-policy-hash")}))
+    assert status == 200, f"Expected 200 for critical traffic under backpressure, got {status}: {body}"
+    assert "[REDACTED]" in body, "Expected PII redaction on critical response"
+    return 0
+
+
+def check_burst_ratelimit() -> int:
+    statuses = []
+    for _ in range(8):
+        status, _, _, _ = send_query(
+            {
+                "consumer_id": "enclave-b-burst",
+                "dataset": "customer_summary",
+                "purpose": "operations",
+            },
+            extra_headers={"x-ggateway-priority": "critical"},
+        )
+        statuses.append(status)
+    print(json.dumps({"check": "burst-ratelimit", "statuses": statuses}))
+    assert 429 in statuses, f"Expected Gateway B dynamic xDS rate limiter to return 429 during burst, got {statuses}"
+    return 0
+
+
+def check_strict_mode_blocked() -> int:
+    status, body, headers, trace_id = send_query(
+        {
+            "consumer_id": "enclave-b-analytics",
+            "dataset": "customer_summary",
+            "purpose": "analytics",
+        },
+        extra_headers={"x-ggateway-priority": "critical"},
+    )
+    print(json.dumps({"check": "strict-mode-blocked", "status": status, "strict_mode": headers.get("x-ggateway-strict-mode"), "trace_id": trace_id, "body": body}))
+    assert status == 503, f"Expected 503 strict-mode block on policy hash mismatch, got {status}: {body}"
+    assert headers.get("x-ggateway-strict-mode") == "policy-hash-mismatch", f"Missing strict mode header: {headers}"
+    return 0
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else "idle"
     handlers = {
@@ -160,6 +225,10 @@ if __name__ == "__main__":
         "denied-field": check_denied_field,
         "direct-isolation": check_direct_isolation,
         "fail-closed": check_fail_closed,
+        "shed-low": check_shed_low,
+        "pass-critical": check_pass_critical,
+        "burst-ratelimit": check_burst_ratelimit,
+        "strict-mode-blocked": check_strict_mode_blocked,
     }
     if mode == "idle":
         print("[consumer] Enclave B mock consumer ready (idle).", flush=True)

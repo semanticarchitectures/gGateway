@@ -8,12 +8,18 @@ PII before responses leave Enclave A.
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import random
 import secrets
+import threading
 import time
 import urllib.request
 
 PORT = int(os.environ.get("PORT", "9000"))
 OTEL_ENDPOINT = os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+
+_STATE_LOCK = threading.Lock()
+_FAULT_STATE = {"delay_ms": 0, "error_rate": 0.0}
+_METRICS = {"query_requests": 0, "records_requests": 0, "errors_injected": 0}
 
 SAMPLE_RECORDS = [
     {
@@ -104,6 +110,18 @@ class ProducerHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(encoded)
 
+    def _apply_fault(self) -> bool:
+        with _STATE_LOCK:
+            delay_ms = _FAULT_STATE["delay_ms"]
+            error_rate = _FAULT_STATE["error_rate"]
+        if delay_ms > 0:
+            time.sleep(delay_ms / 1000.0)
+        if error_rate > 0.0 and random.random() < error_rate:
+            with _STATE_LOCK:
+                _METRICS["errors_injected"] += 1
+            return True
+        return False
+
     def do_GET(self) -> None:
         start_ns = time.time_ns()
         tp = self.headers.get("traceparent")
@@ -113,7 +131,28 @@ class ProducerHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"status": "ok", "enclave": "A"}, tp)
             return
 
+        if self.path == "/admin/metrics":
+            with _STATE_LOCK:
+                snapshot = {"metrics": dict(_METRICS), "fault": dict(_FAULT_STATE)}
+            self._send_json(200, snapshot, tp)
+            return
+
+        if self.path == "/admin/probe":
+            if self._apply_fault():
+                self._send_json(503, {"error": "injected_overload", "enclave": "A"}, tp)
+                return
+            with _STATE_LOCK:
+                delay_ms = _FAULT_STATE["delay_ms"]
+                error_rate = _FAULT_STATE["error_rate"]
+            self._send_json(200, {"status": "ok", "delay_ms": delay_ms, "error_rate": error_rate}, tp)
+            return
+
         if self.path == "/api/v1/records":
+            with _STATE_LOCK:
+                _METRICS["records_requests"] += 1
+            if self._apply_fault():
+                self._send_json(503, {"error": "producer_overloaded"}, tp)
+                return
             status = 200
             self._send_json(
                 status,
@@ -138,7 +177,26 @@ class ProducerHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"error": "invalid_json"}, tp)
             return
 
+        if self.path == "/admin/fault":
+            delay_ms = max(0, int(data.get("delay_ms", 0)))
+            error_rate = min(1.0, max(0.0, float(data.get("error_rate", 0.0))))
+            with _STATE_LOCK:
+                _FAULT_STATE["delay_ms"] = delay_ms
+                _FAULT_STATE["error_rate"] = error_rate
+                if data.get("reset_metrics"):
+                    for k in _METRICS:
+                        _METRICS[k] = 0
+                resp = {"fault": dict(_FAULT_STATE), "metrics": dict(_METRICS)}
+            self._send_json(200, resp, tp)
+            return
+
         if self.path == "/api/v1/query":
+            with _STATE_LOCK:
+                _METRICS["query_requests"] += 1
+            if self._apply_fault():
+                self._send_json(503, {"error": "producer_overloaded"}, tp)
+                emit_otel_span("POST /api/v1/query", trace_id, parent_span_id, start_ns, time.time_ns(), self.path, 503)
+                return
             limit = int(data.get("limit", len(SAMPLE_RECORDS)))
             resp = {
                 "enclave": "A",

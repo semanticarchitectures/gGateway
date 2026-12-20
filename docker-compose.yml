@@ -1,6 +1,8 @@
-# gGateway Phase 1 Local PoC Sandbox
+# gGateway Local PoC Sandbox (Phases 1 & 2)
 # Enforces strict network separation: Enclave B has NO direct route to Enclave A.
-# All cross-enclave traffic must traverse: Consumer -> Gateway B --(mTLS)--> Gateway A -> ext_proc -> Producer
+# Data Plane:    Consumer -> Gateway B --(mTLS :8443)--> Gateway A -> ext_proc -> Producer
+# Control Plane: Coordinator B --(mTLS :9443, gateway.peer.v1)--> Coordinator A
+# Local xDS:     Gateway B <--(RDS :18000)-- Coordinator B
 
 networks:
   enclave_a_net:
@@ -21,7 +23,7 @@ networks:
     driver: bridge
 
 services:
-  # --- Enclave A (Producer side) ---
+  # --- Enclave A (Producer + Data Plane + Control Plane Server) ---
   producer:
     build:
       context: ./enclaves/producer
@@ -72,7 +74,64 @@ services:
       - cross_enclave_net
       - telemetry_a_net
 
-  # --- Enclave B (Consumer side) ---
+  coordinator-a:
+    build:
+      context: .
+      dockerfile: control-plane/coordinator-go/Dockerfile
+    container_name: ggateway-coordinator-a
+    environment:
+      COORDINATOR_MODE: "server"
+      GATEWAY_ID: "gateway-a"
+      POLICY_PATH: "/etc/ggateway/policy_v1.json"
+      TLS_CERT_PATH: "/etc/ggateway/certs/coordinator-a.crt"
+      TLS_KEY_PATH: "/etc/ggateway/certs/coordinator-a.key"
+      TLS_CA_PATH: "/etc/ggateway/certs/ca.crt"
+      PEER_LISTEN_ADDR: "0.0.0.0:9443"
+      EXPECTED_PEER_SAN: "coordinator-b"
+      STATUS_LISTEN_ADDR: "0.0.0.0:8090"
+      PRODUCER_PROBE_URL: "http://producer:9000/admin/probe"
+      PROBE_INTERVAL_MS: "500"
+      LATENCY_THRESHOLD_MS: "200"
+      NORMAL_MAX_RPS: "100"
+      BACKPRESSURE_MAX_RPS: "2"
+    volumes:
+      - ./policy/policy_v1.json:/etc/ggateway/policy_v1.json:ro
+      - ./certs:/etc/ggateway/certs:ro
+    depends_on:
+      producer:
+        condition: service_healthy
+    networks:
+      - enclave_a_net
+      - cross_enclave_net
+
+  # --- Enclave B (Consumer + Data Plane + Control Plane Client & xDS Server) ---
+  coordinator-b:
+    build:
+      context: .
+      dockerfile: control-plane/coordinator-go/Dockerfile
+    container_name: ggateway-coordinator-b
+    environment:
+      COORDINATOR_MODE: "client"
+      GATEWAY_ID: "gateway-b"
+      POLICY_PATH: "/etc/ggateway/policy_v1.json"
+      TLS_CERT_PATH: "/etc/ggateway/certs/coordinator-b.crt"
+      TLS_KEY_PATH: "/etc/ggateway/certs/coordinator-b.key"
+      TLS_CA_PATH: "/etc/ggateway/certs/ca.crt"
+      PEER_ADDR: "coordinator-a:9443"
+      PEER_SERVER_NAME: "coordinator-a"
+      XDS_LISTEN_ADDR: "0.0.0.0:18000"
+      ENVOY_NODE_ID: "gateway-b-1"
+      STATUS_LISTEN_ADDR: "0.0.0.0:8090"
+      NORMAL_MAX_RPS: "100"
+    volumes:
+      - ./policy/policy_v1.json:/etc/ggateway/policy_v1.json:ro
+      - ./certs:/etc/ggateway/certs:ro
+    depends_on:
+      - coordinator-a
+    networks:
+      - enclave_b_net
+      - cross_enclave_net
+
   gateway-b:
     image: envoyproxy/envoy:v1.31.2
     container_name: ggateway-gateway-b
@@ -85,6 +144,7 @@ services:
       - ./certs:/etc/envoy/certs:ro
     depends_on:
       - gateway-a
+      - coordinator-b
       - otel-collector
     networks:
       - enclave_b_net

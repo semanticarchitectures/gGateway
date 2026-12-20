@@ -13,14 +13,17 @@ An intelligent, self-aware cross-enclave gateway and information broker PoC buil
 - **Human-in-the-loop self-configuration:** Coding agent generates adapters/PRs in a sandbox; humans approve before promotion.
 - **Independent oversight:** Out-of-band monitor with immutable WORM audit logs and automated rollback/quarantine.
 
-## Local Phase 1 Quickstart (Docker Compose)
+## Local PoC Quickstart (Docker Compose)
 ```bash
 # 1. Generate local dev CA and mTLS certificates (stored in gitignored ./certs)
 ./scripts/gen-dev-certs.sh
 
-# 2. Build and run the fail-closed cross-enclave data plane + smoke tests
+# 2. Phase 1: Verify fail-closed cross-enclave data plane, PII redaction, and OTel tracing
 ./scripts/smoke-test-phase1.sh
 
-# 3. Inspect canonical policy bundle SHA-256 hash
+# 3. Phase 2: Verify Go PeerCoordinator mTLS handshake, xDS local load shedding, and strict mode
+./scripts/smoke-test-phase2.sh
+
+# 4. Inspect canonical policy bundle SHA-256 hash
 ./scripts/policy-hash.sh
 ```

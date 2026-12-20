@@ -1,7 +1,12 @@
 # Gateway B (Enclave B edge):
 # - Accepts internal Enclave B consumer traffic on :8080
-# - Originates strict mutual TLS to Gateway A (presents gateway-b cert, verifies SAN DNS:gateway-a)
+# - Subscribes to dynamic RDS route + local_ratelimit updates from Coordinator B (:18000)
+# - Originates strict TLS 1.3 mutual TLS to Gateway A (presents gateway-b cert, verifies SAN DNS:gateway-a)
 # - Emits W3C traceparent spans to OpenTelemetry Collector
+
+node:
+  id: gateway-b-1
+  cluster: gateway-b
 
 admin:
   address:
@@ -32,17 +37,21 @@ static_resources:
                         envoy_grpc:
                           cluster_name: otel_collector
                       service_name: gateway-b
-                route_config:
-                  name: cross_enclave_routes
-                  virtual_hosts:
-                    - name: enclave_a_via_gateway_a
-                      domains: ["*"]
-                      routes:
-                        - match:
-                            prefix: "/"
-                          route:
-                            cluster: gateway_a_mtls
+                rds:
+                  route_config_name: cross_enclave_routes
+                  config_source:
+                    resource_api_version: V3
+                    api_config_source:
+                      api_type: GRPC
+                      transport_api_version: V3
+                      grpc_services:
+                        - envoy_grpc:
+                            cluster_name: xds_cluster
                 http_filters:
+                  - name: envoy.filters.http.local_ratelimit
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+                      stat_prefix: gateway_b_local_rate_limiter
                   - name: envoy.filters.http.router
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
@@ -82,6 +91,25 @@ static_resources:
                     socket_address:
                       address: gateway-a
                       port_value: 8443
+
+    - name: xds_cluster
+      type: STRICT_DNS
+      lb_policy: ROUND_ROBIN
+      connect_timeout: 1s
+      typed_extension_protocol_options:
+        envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+          "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+          explicit_http_config:
+            http2_protocol_options: {}
+      load_assignment:
+        cluster_name: xds_cluster
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: coordinator-b
+                      port_value: 18000
 
     - name: otel_collector
       type: STRICT_DNS

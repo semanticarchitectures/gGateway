@@ -48,6 +48,8 @@ EOF
 
 gen_leaf "gateway-a" "DNS:gateway-a,DNS:localhost,IP:127.0.0.1"
 gen_leaf "gateway-b" "DNS:gateway-b,DNS:localhost,IP:127.0.0.1"
+gen_leaf "coordinator-a" "DNS:coordinator-a,DNS:localhost,IP:127.0.0.1"
+gen_leaf "coordinator-b" "DNS:coordinator-b,DNS:localhost,IP:127.0.0.1"
 
 # Generate an untrusted self-signed cert for negative mTLS tests
 openssl req -x509 -newkey rsa:2048 -nodes \
