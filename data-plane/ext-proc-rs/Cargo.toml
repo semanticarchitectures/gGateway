@@ -1,0 +1,20 @@
+[package]
+name = "ggateway-ext-proc"
+version = "0.1.0"
+edition = "2021"
+description = "Fail-closed Envoy ext_proc data-plane policy filter for gGateway"
+
+[dependencies]
+envoy-types = "0.5"
+hex = "0.4"
+jsonschema = "0.18"
+prost = "0.13"
+regex = "1.11"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+tokio = { version = "1.40", features = ["macros", "rt-multi-thread", "sync"] }
+tokio-stream = "0.1"
+tonic = "0.12"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }

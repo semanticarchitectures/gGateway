@@ -1,0 +1,42 @@
+# gGateway Phase 1 OpenTelemetry Collector Configuration
+# Receives OTLP spans from Gateway B, Gateway A, and mock enclaves, sanitizes
+# sensitive header attributes, and exports locally for verification.
+# For GCP deployment, enable the `googlecloud` exporter below to forward to Cloud Trace.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+  attributes/sanitize:
+    actions:
+      - key: http.request.header.authorization
+        action: delete
+      - key: http.request.header.cookie
+        action: delete
+      - key: http.request.header.x-api-key
+        action: delete
+  batch:
+    send_batch_size: 128
+    timeout: 1s
+
+exporters:
+  debug:
+    verbosity: detailed
+  # Uncomment for Google Cloud Trace deployment:
+  # googlecloud:
+  #   project: ${env:GCP_PROJECT_ID}
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/sanitize, batch]
+      exporters: [debug]

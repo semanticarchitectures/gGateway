@@ -1,0 +1,121 @@
+# gGateway Phase 1 Local PoC Sandbox
+# Enforces strict network separation: Enclave B has NO direct route to Enclave A.
+# All cross-enclave traffic must traverse: Consumer -> Gateway B --(mTLS)--> Gateway A -> ext_proc -> Producer
+
+networks:
+  enclave_a_net:
+    driver: bridge
+    internal: true
+  cross_enclave_net:
+    driver: bridge
+    internal: true
+  enclave_b_net:
+    driver: bridge
+  telemetry_a_net:
+    driver: bridge
+    internal: true
+  telemetry_b_net:
+    driver: bridge
+    internal: true
+  otel_host_net:
+    driver: bridge
+
+services:
+  # --- Enclave A (Producer side) ---
+  producer:
+    build:
+      context: ./enclaves/producer
+    container_name: ggateway-producer
+    environment:
+      PORT: "9000"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318/v1/traces"
+    networks:
+      - enclave_a_net
+      - telemetry_a_net
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ext-proc-a:
+    build:
+      context: ./data-plane/ext-proc-rs
+    container_name: ggateway-ext-proc-a
+    environment:
+      LISTEN_ADDR: "0.0.0.0:50051"
+      POLICY_PATH: "/etc/ggateway/policy_v1.json"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318/v1/traces"
+      RUST_LOG: "info"
+    volumes:
+      - ./policy/policy_v1.json:/etc/ggateway/policy_v1.json:ro
+    networks:
+      - enclave_a_net
+      - telemetry_a_net
+
+  gateway-a:
+    image: envoyproxy/envoy:v1.31.2
+    container_name: ggateway-gateway-a
+    command: ["-c", "/etc/envoy/envoy.yaml", "--service-cluster", "gateway-a", "--service-node", "gateway-a-1"]
+    volumes:
+      - ./data-plane/envoy/gateway-a.yaml:/etc/envoy/envoy.yaml:ro
+      - ./certs:/etc/envoy/certs:ro
+    depends_on:
+      producer:
+        condition: service_healthy
+      ext-proc-a:
+        condition: service_started
+      otel-collector:
+        condition: service_started
+    networks:
+      - enclave_a_net
+      - cross_enclave_net
+      - telemetry_a_net
+
+  # --- Enclave B (Consumer side) ---
+  gateway-b:
+    image: envoyproxy/envoy:v1.31.2
+    container_name: ggateway-gateway-b
+    command: ["-c", "/etc/envoy/envoy.yaml", "--service-cluster", "gateway-b", "--service-node", "gateway-b-1"]
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9902:9902"
+    volumes:
+      - ./data-plane/envoy/gateway-b.yaml:/etc/envoy/envoy.yaml:ro
+      - ./certs:/etc/envoy/certs:ro
+    depends_on:
+      - gateway-a
+      - otel-collector
+    networks:
+      - enclave_b_net
+      - cross_enclave_net
+      - telemetry_b_net
+
+  consumer:
+    build:
+      context: ./enclaves/consumer
+    container_name: ggateway-consumer
+    environment:
+      GATEWAY_B_URL: "http://gateway-b:8080"
+      PRODUCER_DIRECT_URL: "http://producer:9000"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318/v1/traces"
+    depends_on:
+      - gateway-b
+    networks:
+      - enclave_b_net
+      - telemetry_b_net
+
+  # --- Observability (Sanitized OTel stream) ---
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.114.0
+    container_name: ggateway-otel-collector
+    command: ["--config=/etc/otelcol/config.yaml"]
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+    volumes:
+      - ./telemetry/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    networks:
+      - telemetry_a_net
+      - telemetry_b_net
+      - otel_host_net

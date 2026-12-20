@@ -1,0 +1,67 @@
+{
+  "version": "1.0.0",
+  "description": "gGateway Phase 1 canonical fail-closed data-plane policy bundle",
+  "max_body_bytes": 65536,
+  "allowed_paths": [
+    "/api/v1/query",
+    "/api/v1/records",
+    "/healthz"
+  ],
+  "denied_request_fields": [
+    "raw_pii",
+    "bypass_audit",
+    "override_policy"
+  ],
+  "request_schema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "type": "object",
+    "required": ["consumer_id", "dataset", "purpose"],
+    "additionalProperties": false,
+    "properties": {
+      "consumer_id": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 64,
+        "pattern": "^[a-zA-Z0-9._-]+$"
+      },
+      "dataset": {
+        "type": "string",
+        "enum": ["customer_summary", "order_metrics", "inventory_levels"]
+      },
+      "purpose": {
+        "type": "string",
+        "enum": ["analytics", "compliance_audit", "operations"]
+      },
+      "limit": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      }
+    }
+  },
+  "pii_redaction": {
+    "replacement": "[REDACTED]",
+    "sensitive_keys": [
+      "ssn",
+      "email",
+      "phone",
+      "credit_card",
+      "account_number",
+      "dob"
+    ],
+    "patterns": [
+      {
+        "name": "us_ssn",
+        "regex": "\\b\\d{3}-\\d{2}-\\d{4}\\b"
+      },
+      {
+        "name": "email",
+        "regex": "\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b"
+      },
+      {
+        "name": "credit_card",
+        "regex": "\\b(?:\\d{4}[- ]?){3}\\d{4}\\b"
+      }
+    ]
+  }
+}

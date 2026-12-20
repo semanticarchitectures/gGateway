@@ -12,3 +12,15 @@ An intelligent, self-aware cross-enclave gateway and information broker PoC buil
 - **Fail-closed data plane:** Fast, deterministic inspection via Envoy + Rust `ext_proc` (`failure_mode_allow: false`).
 - **Human-in-the-loop self-configuration:** Coding agent generates adapters/PRs in a sandbox; humans approve before promotion.
 - **Independent oversight:** Out-of-band monitor with immutable WORM audit logs and automated rollback/quarantine.
+
+## Local Phase 1 Quickstart (Docker Compose)
+```bash
+# 1. Generate local dev CA and mTLS certificates (stored in gitignored ./certs)
+./scripts/gen-dev-certs.sh
+
+# 2. Build and run the fail-closed cross-enclave data plane + smoke tests
+./scripts/smoke-test-phase1.sh
+
+# 3. Inspect canonical policy bundle SHA-256 hash
+./scripts/policy-hash.sh
+```
