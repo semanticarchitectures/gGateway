@@ -24,6 +24,9 @@ An intelligent, self-aware cross-enclave gateway and information broker PoC buil
 # 3. Phase 2: Verify Go PeerCoordinator mTLS handshake, xDS local load shedding, and strict mode
 ./scripts/smoke-test-phase2.sh
 
-# 4. Inspect canonical policy bundle SHA-256 hash
+# 4. Phase 3: Verify Broker Plane semantic discovery, sandboxed adapter synthesis, HITL approve & Git rollback
+./scripts/smoke-test-phase3.sh
+
+# 5. Inspect canonical policy bundle SHA-256 hash
 ./scripts/policy-hash.sh
 ```

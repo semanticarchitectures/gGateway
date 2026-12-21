@@ -10,7 +10,7 @@ use envoy_types::pb::envoy::service::ext_proc::v3::{
     CommonResponse, HeaderMutation, HeadersResponse, ImmediateResponse, ProcessingRequest,
     ProcessingResponse,
 };
-use policy::{PolicyEngine, ValidationError};
+use policy::{extract_derived_adapter_id, verify_scoped_token, PolicyEngine, ValidationError};
 use serde_json::json;
 use std::env;
 use std::net::SocketAddr;
@@ -26,6 +26,7 @@ use tracing::{error, info, warn};
 
 struct GatewayExtProc {
     policy: Arc<PolicyEngine>,
+    token_secret: Arc<String>,
 }
 
 #[derive(Default)]
@@ -33,6 +34,7 @@ struct StreamContext {
     method: String,
     path: String,
     traceparent: String,
+    access_token: String,
 }
 
 fn header_value_str(hv: &HeaderValue) -> String {
@@ -110,6 +112,7 @@ impl ExternalProcessor for GatewayExtProc {
         let mut inbound = request.into_inner();
         let (tx, rx) = mpsc::channel(16);
         let policy = Arc::clone(&self.policy);
+        let token_secret = Arc::clone(&self.token_secret);
 
         tokio::spawn(async move {
             let mut ctx = StreamContext::default();
@@ -125,6 +128,7 @@ impl ExternalProcessor for GatewayExtProc {
                                     ":method" => ctx.method = v,
                                     ":path" => ctx.path = v,
                                     "traceparent" => ctx.traceparent = v,
+                                    "x-ggateway-access-token" => ctx.access_token = v,
                                     _ => {}
                                 }
                             }
@@ -132,24 +136,71 @@ impl ExternalProcessor for GatewayExtProc {
 
                         match policy.check_path(&ctx.path) {
                             Ok(()) => {
-                                info!(
-                                    event = "request_headers_allowed",
-                                    method = %ctx.method,
-                                    path = %ctx.path,
-                                    traceparent = %ctx.traceparent,
-                                    policy_hash = %policy.bundle_hash
-                                );
-                                ProcessingResponse {
-                                    response: Some(processing_response::Response::RequestHeaders(
-                                        continue_headers(Some(HeaderMutation {
-                                            set_headers: vec![make_header(
-                                                "x-ggateway-policy-hash",
+                                // Derived-metric routes require a valid HMAC-SHA256 scoped access token.
+                                if let Some(adapter_id) = extract_derived_adapter_id(&ctx.path) {
+                                    match verify_scoped_token(&token_secret, &ctx.access_token, adapter_id) {
+                                        Ok(claims) => {
+                                            info!(
+                                                event = "derived_route_token_verified",
+                                                adapter_id = %adapter_id,
+                                                consumer_id = %claims.consumer_id,
+                                                dataset = %claims.dataset,
+                                                traceparent = %ctx.traceparent
+                                            );
+                                            ProcessingResponse {
+                                                response: Some(processing_response::Response::RequestHeaders(
+                                                    continue_headers(Some(HeaderMutation {
+                                                        set_headers: vec![
+                                                            make_header("x-ggateway-policy-hash", &policy.bundle_hash),
+                                                            make_header("x-ggateway-verified-consumer", &claims.consumer_id),
+                                                        ],
+                                                        remove_headers: Vec::new(),
+                                                    })),
+                                                )),
+                                                ..Default::default()
+                                            }
+                                        }
+                                        Err(ValidationError::Forbidden(msg)) => {
+                                            warn!(
+                                                event = "derived_route_token_denied",
+                                                adapter_id = %adapter_id,
+                                                traceparent = %ctx.traceparent,
+                                                reason = %msg
+                                            );
+                                            immediate_json_response(
+                                                StatusCode::Forbidden,
+                                                "access_token_denied",
+                                                &msg,
                                                 &policy.bundle_hash,
-                                            )],
-                                            remove_headers: Vec::new(),
-                                        })),
-                                    )),
-                                    ..Default::default()
+                                            )
+                                        }
+                                        Err(_) => immediate_json_response(
+                                            StatusCode::Forbidden,
+                                            "access_token_denied",
+                                            "scoped access token verification failed",
+                                            &policy.bundle_hash,
+                                        ),
+                                    }
+                                } else {
+                                    info!(
+                                        event = "request_headers_allowed",
+                                        method = %ctx.method,
+                                        path = %ctx.path,
+                                        traceparent = %ctx.traceparent,
+                                        policy_hash = %policy.bundle_hash
+                                    );
+                                    ProcessingResponse {
+                                        response: Some(processing_response::Response::RequestHeaders(
+                                            continue_headers(Some(HeaderMutation {
+                                                set_headers: vec![make_header(
+                                                    "x-ggateway-policy-hash",
+                                                    &policy.bundle_hash,
+                                                )],
+                                                remove_headers: Vec::new(),
+                                            })),
+                                        )),
+                                        ..Default::default()
+                                    }
                                 }
                             }
                             Err(ValidationError::Forbidden(msg)) => {
@@ -354,7 +405,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         policy_hash = %engine.bundle_hash
     );
 
-    let svc = GatewayExtProc { policy: engine };
+    let token_secret = Arc::new(
+        env::var("GGATEWAY_TOKEN_SECRET")
+            .unwrap_or_else(|_| "ggateway-dev-hmac-secret-phase3".to_string()),
+    );
+
+    let svc = GatewayExtProc {
+        policy: engine,
+        token_secret,
+    };
 
     Server::builder()
         .add_service(ExternalProcessorServer::new(svc))

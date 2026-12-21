@@ -47,6 +47,7 @@ services:
     environment:
       LISTEN_ADDR: "0.0.0.0:50051"
       POLICY_PATH: "/etc/ggateway/policy_v1.json"
+      GGATEWAY_TOKEN_SECRET: "${GGATEWAY_TOKEN_SECRET:-ggateway-dev-hmac-secret-phase3}"
       OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318/v1/traces"
       RUST_LOG: "info"
     volumes:
@@ -54,6 +55,30 @@ services:
     networks:
       - enclave_a_net
       - telemetry_a_net
+
+  adapter-runtime:
+    build:
+      context: ./broker-plane
+    container_name: ggateway-adapter-runtime
+    environment:
+      BROKER_ROLE: "runtime"
+      PORT: "9100"
+      BUNDLE_REPO_DIR: "/var/lib/ggateway/bundles"
+      PRODUCER_RECORDS_URL: "http://producer:9000/api/v1/records"
+    volumes:
+      - broker_bundles:/var/lib/ggateway/bundles:ro
+    depends_on:
+      producer:
+        condition: service_healthy
+      broker-plane:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9100/healthz')"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    networks:
+      - enclave_a_net
 
   gateway-a:
     image: envoyproxy/envoy:v1.31.2
@@ -64,6 +89,8 @@ services:
       - ./certs:/etc/envoy/certs:ro
     depends_on:
       producer:
+        condition: service_healthy
+      adapter-runtime:
         condition: service_healthy
       ext-proc-a:
         condition: service_started
@@ -165,6 +192,23 @@ services:
       - enclave_b_net
       - telemetry_b_net
 
+  # --- Broker & Synthesis Plane (HITL Approval + Sandboxed Adapter Builder) ---
+  broker-plane:
+    build:
+      context: ./broker-plane
+    container_name: ggateway-broker-plane
+    environment:
+      BROKER_ROLE: "broker"
+      PORT: "8095"
+      BUNDLE_REPO_DIR: "/var/lib/ggateway/bundles"
+      GGATEWAY_TOKEN_SECRET: "${GGATEWAY_TOKEN_SECRET:-ggateway-dev-hmac-secret-phase3}"
+    ports:
+      - "127.0.0.1:8095:8095"
+    volumes:
+      - broker_bundles:/var/lib/ggateway/bundles
+    networks:
+      - enclave_b_net
+
   # --- Observability (Sanitized OTel stream) ---
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.114.0
@@ -179,3 +223,6 @@ services:
       - telemetry_a_net
       - telemetry_b_net
       - otel_host_net
+
+volumes:
+  broker_bundles:

@@ -6,6 +6,131 @@ use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[derive(Debug, Deserialize)]
+pub struct ScopedTokenClaims {
+    pub adapter_id: String,
+    pub consumer_id: String,
+    pub dataset: String,
+    pub exp: u64,
+    pub purpose: String,
+}
+
+/// Standard RFC 2104 HMAC-SHA256 using sha2::Sha256 (zero extra crate dependencies).
+pub fn hmac_sha256(key: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut block = [0u8; 64];
+    if key.len() > 64 {
+        let hashed = Sha256::digest(key);
+        block[..32].copy_from_slice(&hashed);
+    } else {
+        block[..key.len()].copy_from_slice(key);
+    }
+
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= block[i];
+        opad[i] ^= block[i];
+    }
+
+    let mut inner = Sha256::new();
+    inner.update(ipad);
+    inner.update(data);
+    let inner_digest = inner.finalize();
+
+    let mut outer = Sha256::new();
+    outer.update(opad);
+    outer.update(inner_digest);
+    let outer_digest = outer.finalize();
+
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&outer_digest);
+    out
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+pub fn extract_derived_adapter_id(path: &str) -> Option<&str> {
+    let clean = path.split('?').next().unwrap_or(path);
+    let suffix = clean.strip_prefix("/api/v1/derived/")?;
+    if suffix.len() < 2 || suffix.len() > 48 {
+        return None;
+    }
+    let bytes = suffix.as_bytes();
+    if !bytes[0].is_ascii_lowercase() {
+        return None;
+    }
+    if bytes
+        .iter()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_')
+    {
+        Some(suffix)
+    } else {
+        None
+    }
+}
+
+pub fn verify_scoped_token(
+    secret: &str,
+    token: &str,
+    expected_adapter_id: &str,
+) -> Result<ScopedTokenClaims, ValidationError> {
+    if secret.is_empty() {
+        return Err(ValidationError::Forbidden(
+            "scoped token verification secret is not configured".to_string(),
+        ));
+    }
+    let mut parts = token.trim().split('.');
+    let payload_hex = parts.next().unwrap_or("");
+    let sig_hex = parts.next().unwrap_or("");
+    if payload_hex.is_empty() || sig_hex.is_empty() || parts.next().is_some() {
+        return Err(ValidationError::Forbidden(
+            "malformed x-ggateway-access-token".to_string(),
+        ));
+    }
+
+    let payload_bytes = hex::decode(payload_hex)
+        .map_err(|_| ValidationError::Forbidden("invalid token payload encoding".to_string()))?;
+    let sig_bytes = hex::decode(sig_hex)
+        .map_err(|_| ValidationError::Forbidden("invalid token signature encoding".to_string()))?;
+
+    let expected_sig = hmac_sha256(secret.as_bytes(), &payload_bytes);
+    if !constant_time_eq(&expected_sig, &sig_bytes) {
+        return Err(ValidationError::Forbidden(
+            "invalid x-ggateway-access-token signature".to_string(),
+        ));
+    }
+
+    let claims: ScopedTokenClaims = serde_json::from_slice(&payload_bytes)
+        .map_err(|_| ValidationError::Forbidden("invalid token claims JSON".to_string()))?;
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    if claims.exp < now {
+        return Err(ValidationError::Forbidden(
+            "x-ggateway-access-token has expired".to_string(),
+        ));
+    }
+    if claims.adapter_id != expected_adapter_id {
+        return Err(ValidationError::Forbidden(format!(
+            "token scoped to adapter '{}' cannot access '{}'",
+            claims.adapter_id, expected_adapter_id
+        )));
+    }
+    Ok(claims)
+}
 
 #[derive(Debug, Deserialize)]
 pub struct PolicyFile {
@@ -118,7 +243,7 @@ impl PolicyEngine {
 
     pub fn check_path(&self, path: &str) -> Result<(), ValidationError> {
         let clean_path = path.split('?').next().unwrap_or(path);
-        if self.allowed_paths.contains(clean_path) {
+        if self.allowed_paths.contains(clean_path) || extract_derived_adapter_id(clean_path).is_some() {
             Ok(())
         } else {
             Err(ValidationError::Forbidden(format!(
@@ -326,5 +451,40 @@ mod tests {
         assert!(!text.contains("user@corp.io"));
         assert!(text.contains("[REDACTED]"));
         assert!(text.contains("r1"));
+    }
+
+    #[test]
+    fn scoped_token_verification_enforces_sig_scope_and_expiry() {
+        let secret = "unit-test-secret";
+        let future_exp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+            + 300;
+        let payload = format!(
+            r#"{{"adapter_id":"regional_order_totals","consumer_id":"enclave-b","dataset":"customer_summary","exp":{future_exp},"purpose":"analytics"}}"#
+        );
+        let sig = hex::encode(hmac_sha256(secret.as_bytes(), payload.as_bytes()));
+        let token = format!("{}.{}", hex::encode(payload.as_bytes()), sig);
+
+        let claims = verify_scoped_token(secret, &token, "regional_order_totals").unwrap();
+        assert_eq!(claims.consumer_id, "enclave-b");
+
+        assert!(matches!(
+            verify_scoped_token(secret, &token, "other_metric"),
+            Err(ValidationError::Forbidden(_))
+        ));
+        assert!(matches!(
+            verify_scoped_token("wrong-secret", &token, "regional_order_totals"),
+            Err(ValidationError::Forbidden(_))
+        ));
+
+        let expired_payload = r#"{"adapter_id":"regional_order_totals","consumer_id":"enclave-b","dataset":"customer_summary","exp":1,"purpose":"analytics"}"#;
+        let exp_sig = hex::encode(hmac_sha256(secret.as_bytes(), expired_payload.as_bytes()));
+        let exp_token = format!("{}.{}", hex::encode(expired_payload.as_bytes()), exp_sig);
+        assert!(matches!(
+            verify_scoped_token(secret, &exp_token, "regional_order_totals"),
+            Err(ValidationError::Forbidden(_))
+        ));
     }
 }
