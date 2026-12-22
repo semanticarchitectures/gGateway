@@ -1,0 +1,1023 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>gGateway — Cross-Enclave Operator & Live Demo Console</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b101b;
+      --surface: #121a2b;
+      --surface-elev: #18233a;
+      --border: #273654;
+      --text: #e6eefc;
+      --muted: #9bb0d3;
+      --accent: #4f8cff;
+      --accent-strong: #2d6df6;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --purple: #a855f7;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-block-size: 100dvb;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      accent-color: var(--accent);
+      scrollbar-color: #3a4f78 var(--bg);
+    }
+
+    ::selection {
+      background: #2d6df6;
+      color: #ffffff;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .app-shell {
+      display: grid;
+      grid-template-rows: auto auto 1fr;
+      min-block-size: 100dvb;
+      max-inline-size: 1440px;
+      margin-inline: auto;
+      padding-inline: 1.25rem;
+      padding-block: 1rem 2rem;
+      gap: 1rem;
+    }
+
+    header.topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: safe center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      padding: 0.9rem 1.15rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .brand-mark {
+      inline-size: 36px;
+      block-size: 36px;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, #2d6df6, #7c3aed);
+      font-weight: 800;
+      font-size: 1rem;
+      color: #fff;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.1rem;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 0;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .topbar-status {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: safe center;
+      gap: 0.5rem;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.28rem 0.65rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface-elev);
+      color: var(--text);
+    }
+
+    .dot {
+      inline-size: 8px;
+      block-size: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .dot.ok { background: var(--ok); }
+    .dot.warn { background: var(--warn); }
+    .dot.danger { background: var(--danger); }
+
+    .posture-NORMAL { border-color: #166534; background: #0f291a; color: #86efac; }
+    .posture-OBSERVING { border-color: #854d0e; background: #2c2008; color: #fde047; }
+    .posture-PAUSED { border-color: #9a3412; background: #33160a; color: #fdba74; }
+    .posture-ROLLED_BACK { border-color: #6b21a8; background: #24103a; color: #d8b4fe; }
+    .posture-QUARANTINED { border-color: #991b1b; background: #380e12; color: #fca5a5; }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 0.85rem;
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.9rem 1rem;
+      display: grid;
+      gap: 0.35rem;
+      min-inline-size: 0;
+    }
+
+    .kpi-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .kpi-value {
+      font-size: 1.25rem;
+      font-weight: 700;
+      display: flex;
+      align-items: baseline;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .kpi-sub {
+      font-family: var(--mono);
+      font-size: 0.76rem;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+
+    /* Main Workspace Grid */
+    .workspace {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+      gap: 1rem;
+      align-items: start;
+    }
+
+    @media (max-width: 1024px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1rem 1.15rem;
+      min-inline-size: 0;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-block-end: 1rem;
+      padding-block-end: 0.75rem;
+      border-block-end: 1px solid var(--border);
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-elev);
+      color: var(--muted);
+      padding: 0.5rem 0.85rem;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.83rem;
+      cursor: pointer;
+    }
+
+    .tab-btn[aria-selected="true"] {
+      background: var(--accent-strong);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    .act-section[hidden] { display: none; }
+
+    h2 {
+      margin: 0 0 0.35rem 0;
+      font-size: 1.02rem;
+    }
+
+    h3 {
+      margin: 1rem 0 0.45rem 0;
+      font-size: 0.88rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .desc {
+      margin: 0 0 0.85rem 0;
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-block: 0.5rem;
+    }
+
+    button.btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-elev);
+      color: var(--text);
+      padding: 0.48rem 0.85rem;
+      border-radius: 8px;
+      font-size: 0.83rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.12s ease, border-color 0.12s ease;
+    }
+
+    button.btn:hover { background: #223252; border-color: #415d91; }
+    button.btn:disabled { opacity: 0.55; cursor: wait; }
+
+    button.btn.primary { background: var(--accent-strong); border-color: var(--accent); color: #fff; }
+    button.btn.primary:hover { background: #1f5ee6; }
+
+    button.btn.ok { background: #14532d; border-color: #22c55e; color: #dcfce7; }
+    button.btn.ok:hover { background: #166534; }
+
+    button.btn.warn { background: #451a03; border-color: #f59e0b; color: #fef3c7; }
+    button.btn.warn:hover { background: #78350f; }
+
+    button.btn.danger { background: #450a0a; border-color: #ef4444; color: #fee2e2; }
+    button.btn.danger:hover { background: #7f1d1d; }
+
+    .input-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-block: 0.5rem;
+    }
+
+    input[type="text"], select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 0.46rem 0.7rem;
+      font-size: 0.84rem;
+      flex: 1 1 180px;
+      min-inline-size: 0;
+    }
+
+    .code-box {
+      background: #070b13;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 0.8rem;
+      font-family: var(--mono);
+      font-size: 0.77rem;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      max-block-size: 360px;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      overscroll-behavior: contain;
+    }
+
+    .list-stack {
+      display: grid;
+      gap: 0.6rem;
+      max-block-size: 420px;
+      overflow-y: auto;
+      scrollbar-gutter: stable;
+      overscroll-behavior: contain;
+    }
+
+    .item-card {
+      background: var(--surface-elev);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 0.7rem 0.85rem;
+      display: grid;
+      gap: 0.4rem;
+      min-inline-size: 0;
+    }
+
+    .item-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.4rem;
+    }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 0.14rem 0.45rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .badge.ok { background: #0f291a; border-color: #166534; color: #86efac; }
+    .badge.warn { background: #2c2008; border-color: #854d0e; color: #fde047; }
+    .badge.danger { background: #380e12; border-color: #991b1b; color: #fca5a5; }
+    .badge.purple { background: #24103a; border-color: #6b21a8; color: #d8b4fe; }
+    .badge.info { background: #102447; border-color: #1d4ed8; color: #93c5fd; }
+
+    .mono { font-family: var(--mono); font-size: 0.77rem; color: var(--muted); overflow-wrap: anywhere; }
+
+    .sandbox-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.45rem;
+      margin-block: 0.5rem;
+    }
+
+    .sandbox-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+      padding: 0.45rem 0.65rem;
+      background: #0d1424;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+    }
+
+    /* Native Modal Dialog */
+    dialog {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      max-inline-size: min(860px, 94dvw);
+      inline-size: 100%;
+      padding: 1.15rem;
+    }
+
+    dialog::backdrop {
+      background: rgba(4, 8, 16, 0.78);
+    }
+
+    .dialog-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      margin-block-end: 0.75rem;
+    }
+
+    .inspector-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.45rem;
+      margin-block-end: 0.65rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">gG</div>
+        <div>
+          <h1>gGateway Operator &amp; Live Demo Console</h1>
+          <p>Cross-Enclave Data Plane &middot; Peer Control Plane &middot; Broker Plane &middot; Independent Monitor</p>
+        </div>
+      </div>
+      <div class="topbar-status" aria-live="polite">
+        <span class="pill"><span id="dot-dp" class="dot"></span>Data Plane</span>
+        <span class="pill"><span id="dot-cp" class="dot"></span>mTLS Peer</span>
+        <span class="pill"><span id="dot-bp" class="dot"></span>Broker</span>
+        <span class="pill"><span id="dot-mp" class="dot"></span>Monitor</span>
+        <span id="posture-pill" class="pill posture-NORMAL">POSTURE: NORMAL</span>
+        <button class="btn primary" id="btn-autoplay" type="button">Run 4-Act Guided Demo</button>
+        <button class="btn" id="btn-refresh" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid" aria-label="Live gateway telemetry">
+      <article class="kpi-card">
+        <div class="kpi-label">Canonical Policy &amp; Handshake</div>
+        <div class="kpi-value" id="kpi-handshake">--</div>
+        <div class="kpi-sub" id="kpi-policy-hash">SHA-256: loading...</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Envoy v3 xDS (Gateway B)</div>
+        <div class="kpi-value" id="kpi-xds">--</div>
+        <div class="kpi-sub" id="kpi-xds-sub">max_rps: -- | shed: --</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Enclave A Producer Counter</div>
+        <div class="kpi-value" id="kpi-producer">--</div>
+        <div class="kpi-sub" id="kpi-producer-sub">fault delay: 0ms</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Independent Monitor &amp; WORM Chain</div>
+        <div class="kpi-value" id="kpi-worm">--</div>
+        <div class="kpi-sub" id="kpi-worm-sub">OTel spans: 0 | head: --</div>
+      </article>
+    </section>
+
+    <main class="workspace">
+      <section class="panel" aria-label="Interactive demo acts">
+        <nav class="tabs" role="tablist" aria-label="Demo Acts">
+          <button class="tab-btn" role="tab" aria-selected="true" data-act="act1" type="button">Act 1: Data Plane</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-act="act2" type="button">Act 2: xDS Backpressure</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-act="act3" type="button">Act 3: Broker &amp; HITL</button>
+          <button class="tab-btn" role="tab" aria-selected="false" data-act="act4" type="button">Act 4: Monitor &amp; WORM</button>
+        </nav>
+
+        <!-- ACT 1 -->
+        <div id="act1" class="act-section" role="tabpanel">
+          <h2>Act 1: Fail-Closed Data Plane &amp; Deterministic PII Scrubbing</h2>
+          <p class="desc">
+            Requests cross <code>Gateway B --(TLS 1.3 mTLS)--&gt; Gateway A -&gt; Rust ext_proc (failure_mode_allow: false) -&gt; Producer</code>.
+            Valid responses have structured and inline PII replaced with <code>[REDACTED]</code>.
+          </p>
+          <div class="btn-row">
+            <button class="btn ok" id="a1-valid" type="button">Send Valid Query (200 + PII Scrub)</button>
+            <button class="btn warn" id="a1-schema" type="button">Send Invalid Schema (422)</button>
+            <button class="btn danger" id="a1-denied" type="button">Send Disallowed raw_pii Field (403)</button>
+            <button class="btn" id="a1-unauth-derived" type="button">Call Derived Route Without Token (403)</button>
+          </div>
+          <h3>What to highlight</h3>
+          <ul class="desc">
+            <li>Inspect <code>x-ggateway-policy-hash</code> and <code>x-ggateway-pii-redactions</code> in the Live Response Inspector.</li>
+            <li>Both JSON keys (<code>ssn</code>, <code>email</code>, <code>credit_card</code>) and inline SSNs/emails inside <code>notes</code> are scrubbed deterministically.</li>
+            <li>W3C <code>traceparent</code> propagates end-to-end across all 4 hops into OpenTelemetry and the Independent Monitor.</li>
+          </ul>
+        </div>
+
+        <!-- ACT 2 -->
+        <div id="act2" class="act-section" role="tabpanel" hidden>
+          <h2>Act 2: Peer Control Plane &amp; Local Load Shedding (Envoy xDS)</h2>
+          <p class="desc">
+            Inject artificial latency on Enclave A Producer. <code>Coordinator A</code> detects overload and pushes a
+            <code>BackpressureAdvisory</code> over mTLS <code>:9443</code>; <code>Coordinator B</code> updates Gateway B live via xDS RDS.
+          </p>
+          <h3>1. Producer Overload Simulation</h3>
+          <div class="btn-row">
+            <button class="btn warn" id="a2-overload" type="button">Inject 400ms Producer Overload</button>
+            <button class="btn ok" id="a2-clear-fault" type="button">Clear Producer Overload (Recover)</button>
+          </div>
+          <h3>2. Verify Zero-Egress Shedding &amp; Dynamic Rate Limit</h3>
+          <div class="btn-row">
+            <button class="btn" id="a2-low" type="button">Send Low-Priority Query (429 Local Shed)</button>
+            <button class="btn ok" id="a2-crit" type="button">Send Critical Query (200 Allowed)</button>
+            <button class="btn warn" id="a2-burst" type="button">Send 6x Critical Burst (Hit xDS 429)</button>
+          </div>
+          <h3>3. Policy Hash Divergence -&gt; Strict Mode</h3>
+          <div class="btn-row">
+            <button class="btn danger" id="a2-drift" type="button">Drift Coordinator B Policy Hash (503 Strict Mode)</button>
+            <button class="btn ok" id="a2-restore-hash" type="button">Restore Canonical Policy Hash</button>
+          </div>
+          <p class="desc">
+            Watch the <strong>Enclave A Producer Counter</strong> KPI card above: when low-priority traffic is shed locally at Gateway B (<code>429</code>), the Producer counter does not increment.
+          </p>
+        </div>
+
+        <!-- ACT 3 -->
+        <div id="act3" class="act-section" role="tabpanel" hidden>
+          <h2>Act 3: Semantic Registry, Sandboxed Synthesis &amp; One-Click HITL Rollback</h2>
+          <p class="desc">
+            Discover Enclave A data products, audit Antigravity SDK <code>policy.deny_all()</code> guardrails, synthesize a derived-metric adapter into a Git PR branch, approve to deploy, and roll back via <code>git revert</code>.
+          </p>
+          <h3>1. Semantic Service Registry</h3>
+          <div class="input-row">
+            <input type="text" id="a3-query" value="regional revenue orders" aria-label="Semantic discovery query" />
+            <button class="btn primary" id="a3-discover" type="button">Discover Products</button>
+          </div>
+
+          <h3>2. Antigravity SDK Sandbox Policy Audit (<code>policy.deny_all()</code>)</h3>
+          <div class="btn-row">
+            <button class="btn" id="a3-audit-sandbox" type="button">Run Sandbox Boundary Audit</button>
+          </div>
+          <div id="sandbox-results" class="sandbox-grid"></div>
+
+          <h3>3. Synthesize Derived-Metric Adapter Proposal</h3>
+          <div class="input-row">
+            <select id="a3-metric" aria-label="Derived metric">
+              <option value="regional_order_totals">regional_order_totals (customer_summary)</option>
+              <option value="status_counts">status_counts (customer_summary)</option>
+            </select>
+            <button class="btn primary" id="a3-propose" type="button">Synthesize &amp; Open Git PR</button>
+          </div>
+
+          <h3>4. Proposals &amp; One-Click HITL Controls</h3>
+          <div id="proposals-list" class="list-stack">
+            <div class="mono">No proposals yet. Click "Synthesize &amp; Open Git PR" above.</div>
+          </div>
+        </div>
+
+        <!-- ACT 4 -->
+        <div id="act4" class="act-section" role="tabpanel" hidden>
+          <h2>Act 4: Independent Monitor, 4-Tier Ladder &amp; Tamper-Evident WORM Log</h2>
+          <p class="desc">
+            Out-of-band Monitor with exclusive WORM audit volume ownership and outbound break-glass hooks.
+            Launch red-team scenarios across all 4 escalation tiers and verify the cryptographic SHA-256 + HMAC chain.
+          </p>
+          <h3>Red-Team Escalation Triggers</h3>
+          <div class="btn-row">
+            <button class="btn" id="a4-t1" type="button">Tier 1 OBSERVE: 450ms Latency</button>
+            <button class="btn warn" id="a4-t2" type="button">Tier 2 PAUSE: Config Hash Drift</button>
+            <button class="btn warn" id="a4-t3" type="button">Tier 3 ROLLBACK: 384 MiB Memory Leak</button>
+            <button class="btn danger" id="a4-t4-egress" type="button">Tier 4 QUARANTINE: Unauthorized Egress</button>
+            <button class="btn danger" id="a4-t4-dlp" type="button">Tier 4 QUARANTINE: DLP SSN Leak</button>
+          </div>
+          <h3>Operator Break-Glass Controls</h3>
+          <div class="btn-row">
+            <button class="btn ok" id="a4-recover" type="button">Operator Recover -&gt; NORMAL</button>
+            <button class="btn primary" id="a4-verify" type="button">Verify WORM Hash Chain</button>
+          </div>
+          <h3>Tamper-Evident WORM Audit Trail (Newest First)</h3>
+          <div id="worm-list" class="list-stack"></div>
+        </div>
+      </section>
+
+      <!-- Live Response / Action Inspector -->
+      <aside class="panel" aria-label="Live response inspector">
+        <div class="item-head">
+          <h2>Live Action Inspector</h2>
+          <span id="insp-badge" class="badge info">READY</span>
+        </div>
+        <p class="desc" id="insp-title">Click any action button on the left (or "Run 4-Act Guided Demo") to inspect live wire responses, headers, and timings.</p>
+        <div class="inspector-meta" id="insp-meta"></div>
+        <div class="code-box" id="insp-body">Waiting for action...</div>
+
+        <h3>Demo Activity Log</h3>
+        <div id="activity-log" class="list-stack" style="max-block-size: 210px;"></div>
+      </aside>
+    </main>
+  </div>
+
+  <dialog id="detail-dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head">
+      <h2 id="dialog-title">Details</h2>
+      <button class="btn" id="dialog-close" type="button">Close</button>
+    </div>
+    <div class="code-box" id="dialog-body" style="max-block-size: 65dvb;"></div>
+  </dialog>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const state = { overview: null, tokensByAdapter: {}, busy: false };
+
+    function esc(str) {
+      return String(str ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function logActivity(label, statusText, kind = "info") {
+      const box = $("activity-log");
+      const now = new Date().toLocaleTimeString();
+      const div = document.createElement("div");
+      div.className = "item-card";
+      div.style.padding = "0.45rem 0.65rem";
+      div.innerHTML = `<div class="item-head"><span>${esc(label)}</span><span class="badge ${kind}">${esc(statusText)}</span></div><div class="mono">${esc(now)}</div>`;
+      box.prepend(div);
+      while (box.children.length > 20) box.lastChild.remove();
+    }
+
+    function showInspector(title, badgeText, badgeKind, metaPills, payload) {
+      $("insp-title").textContent = title;
+      const b = $("insp-badge");
+      b.textContent = badgeText;
+      b.className = `badge ${badgeKind}`;
+      $("insp-meta").innerHTML = (metaPills || [])
+        .map(([k, v]) => `<span class="badge info">${esc(k)}: ${esc(v)}</span>`)
+        .join("");
+      $("insp-body").textContent = typeof payload === "string" ? payload : JSON.stringify(payload, null, 2);
+    }
+
+    function openModal(title, content) {
+      $("dialog-title").textContent = title;
+      $("dialog-body").textContent = typeof content === "string" ? content : JSON.stringify(content, null, 2);
+      $("detail-dialog").showModal();
+    }
+    $("dialog-close").addEventListener("click", () => $("detail-dialog").close());
+    $("detail-dialog").addEventListener("click", (e) => {
+      if (e.target === $("detail-dialog")) $("detail-dialog").close();
+    });
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      const text = await res.text();
+      let data;
+      try { data = JSON.parse(text); } catch { data = text; }
+      return { ok: res.ok, status: res.status, data };
+    }
+
+    function setDot(id, ok) {
+      const el = $(id);
+      el.className = "dot " + (ok ? "ok" : "danger");
+    }
+
+    function tierBadgeClass(tier) {
+      if (tier === "QUARANTINE") return "danger";
+      if (tier === "ROLLBACK") return "purple";
+      if (tier === "PAUSE") return "warn";
+      return "info";
+    }
+
+    async function refreshOverview() {
+      const { ok, data } = await api("/api/overview");
+      if (!ok || !data || typeof data !== "object") return;
+      state.overview = data;
+
+      const p = data.planes || {};
+      const cb = data.coordinator_b || {};
+      const pm = data.producer_metrics || {};
+      const mon = data.monitor || {};
+      const worm = mon.worm_chain || {};
+
+      setDot("dot-dp", p.data_plane_healthy);
+      setDot("dot-cp", p.control_plane_connected);
+      setDot("dot-bp", p.broker_plane_healthy);
+      setDot("dot-mp", p.monitor_healthy);
+
+      const posture = mon.posture || "NORMAL";
+      const pp = $("posture-pill");
+      pp.textContent = `POSTURE: ${posture}`;
+      pp.className = `pill posture-${posture}`;
+
+      $("kpi-handshake").innerHTML = cb.handshake_ok
+        ? `<span class="badge ok">MATCH</span> ${esc(cb.peer_gateway_id || "gateway-a")}`
+        : `<span class="badge danger">${cb.strict_mode ? "STRICT MODE" : "DISCONNECTED"}</span>`;
+      $("kpi-policy-hash").textContent = `SHA-256: ${(cb.policy_hash || "--").slice(0, 24)}...`;
+
+      $("kpi-xds").innerHTML = `${esc(cb.xds_version || "--")} ${cb.shed_non_critical ? '<span class="badge warn">SHEDDING</span>' : '<span class="badge ok">NORMAL</span>'}`;
+      $("kpi-xds-sub").textContent = `max_rps: ${cb.max_rps ?? "--"} | strict: ${Boolean(cb.strict_mode)}`;
+
+      const qCount = pm.metrics?.query_requests ?? "--";
+      const delayMs = pm.fault?.delay_ms ?? 0;
+      $("kpi-producer").innerHTML = `${esc(qCount)} queries ${delayMs > 0 ? `<span class="badge warn">+${delayMs}ms</span>` : ""}`;
+      $("kpi-producer-sub").textContent = `records_reqs: ${pm.metrics?.records_requests ?? "--"} | fault delay: ${delayMs}ms`;
+
+      $("kpi-worm").innerHTML = worm.chain_valid
+        ? `<span class="badge ok">CHAIN VALID</span> ${worm.entry_count ?? 0} entries`
+        : `<span class="badge danger">TAMPER ALERT</span>`;
+      $("kpi-worm-sub").textContent = `OTel spans: ${mon.spans_observed ?? 0} | head: ${(worm.head_hash || "--").slice(0, 14)}...`;
+
+      renderProposals(data.proposals || []);
+      renderWorm(data.audit_entries || []);
+    }
+
+    function renderProposals(proposals) {
+      const box = $("proposals-list");
+      if (!proposals.length) {
+        box.innerHTML = `<div class="mono">No proposals yet. Click "Synthesize &amp; Open Git PR" above.</div>`;
+        return;
+      }
+      box.innerHTML = proposals.slice().reverse().map((pr) => {
+        if (pr.token) state.tokensByAdapter[pr.adapter_id] = pr.token;
+        const stClass = pr.status === "approved" ? "ok" : pr.status === "rolled_back" ? "warn" : "info";
+        return `
+          <div class="item-card">
+            <div class="item-head">
+              <strong>${esc(pr.adapter_id)} <span class="mono">(${esc(pr.proposal_id)})</span></strong>
+              <span class="badge ${stClass}">${esc(pr.status)}</span>
+            </div>
+            <div class="mono">
+              branch: ${esc(pr.git?.branch)} | route: ${esc(pr.route)} | masked tests: ${pr.test_report?.passed ? "PASS (0 PII)" : "FAIL"}
+              ${pr.approved_commit_sha ? ` | main: ${esc(pr.approved_commit_sha.slice(0, 12))}` : ""}
+              ${pr.rollback_commit_sha ? ` | revert: ${esc(pr.rollback_commit_sha.slice(0, 12))}` : ""}
+            </div>
+            <div class="btn-row">
+              <button class="btn" type="button" data-action="diff" data-id="${esc(pr.proposal_id)}">View Git Diff</button>
+              ${pr.status === "pending_human_approval" ? `<button class="btn ok" type="button" data-action="approve" data-id="${esc(pr.proposal_id)}">One-Click Approve</button>` : ""}
+              ${pr.status === "approved" ? `
+                <button class="btn primary" type="button" data-action="query-derived" data-adapter="${esc(pr.adapter_id)}">Query Derived Endpoint</button>
+                <button class="btn warn" type="button" data-action="wrong-scope" data-adapter="${esc(pr.adapter_id)}">Test Wrong Scope (403)</button>
+                <button class="btn danger" type="button" data-action="rollback" data-id="${esc(pr.proposal_id)}">One-Click Git Rollback</button>
+              ` : ""}
+              ${pr.status === "rolled_back" ? `<button class="btn" type="button" data-action="query-derived" data-adapter="${esc(pr.adapter_id)}">Verify 404 After Rollback</button>` : ""}
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    function renderWorm(entries) {
+      const box = $("worm-list");
+      if (!entries.length) {
+        box.innerHTML = `<div class="mono">No WORM audit entries yet.</div>`;
+        return;
+      }
+      box.innerHTML = entries.map((e) => `
+        <div class="item-card">
+          <div class="item-head">
+            <strong>#${esc(e.seq)} ${esc(e.rule_id)}</strong>
+            <span class="badge ${tierBadgeClass(e.tier)}">${esc(e.tier)}</span>
+          </div>
+          <div>${esc(e.summary)}</div>
+          <div class="mono">hash: ${esc((e.entry_hash || "").slice(0, 16))}... &larr; prev: ${esc((e.prev_hash || "").slice(0, 16))}...</div>
+          <div class="btn-row" style="margin-block: 0.2rem 0;">
+            <button class="btn" type="button" data-worm-seq="${esc(e.seq)}">Inspect Signed Entry</button>
+          </div>
+        </div>`).join("");
+    }
+
+    // Tab switching
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+        document.querySelectorAll(".act-section").forEach((sec) => { sec.hidden = sec.id !== btn.dataset.act; });
+      });
+    });
+
+    function switchTab(actId) {
+      document.querySelector(`.tab-btn[data-act="${actId}"]`)?.click();
+    }
+
+    // Helper for Act 1 & 2 Data Plane requests
+    async function runDataPlane(label, body) {
+      const { data } = await api("/api/dataplane/query", { method: "POST", body: JSON.stringify(body) });
+      const st = data.http_status;
+      const kind = st === 200 ? "ok" : st === 429 || st === 422 ? "warn" : "danger";
+      const meta = [
+        ["HTTP", st],
+        ["Latency", `${data.latency_ms}ms`],
+        ["Trace", (data.trace_id || "").slice(0, 12)],
+        ...Object.entries(data.headers || {}).map(([k, v]) => [k.replace("x-ggateway-", ""), String(v).slice(0, 22)]),
+      ];
+      showInspector(label, `HTTP ${st}`, kind, meta, data.body);
+      logActivity(label, `HTTP ${st}`, kind);
+      await refreshOverview();
+      return data;
+    }
+
+    // Act 1 handlers
+    $("a1-valid").addEventListener("click", () => runDataPlane("Act 1: Valid Query + PII Scrubbing", {
+      path: "/api/v1/query",
+      method: "POST",
+      payload: { consumer_id: "console-demo", dataset: "customer_summary", purpose: "analytics", limit: 2 },
+    }));
+    $("a1-schema").addEventListener("click", () => runDataPlane("Act 1: Malformed Schema (422)", {
+      path: "/api/v1/query",
+      method: "POST",
+      payload: { consumer_id: "console-demo", dataset: "unknown_dataset" },
+    }));
+    $("a1-denied").addEventListener("click", () => runDataPlane("Act 1: Disallowed Field raw_pii (403)", {
+      path: "/api/v1/query",
+      method: "POST",
+      payload: { consumer_id: "console-demo", dataset: "customer_summary", purpose: "analytics", raw_pii: true },
+    }));
+    $("a1-unauth-derived").addEventListener("click", () => runDataPlane("Act 1: Unapproved Derived Route (403)", {
+      path: "/api/v1/derived/regional_order_totals",
+      method: "GET",
+    }));
+
+    // Act 2 handlers
+    $("a2-overload").addEventListener("click", async () => {
+      const { data } = await api("/api/demo/producer-fault", { method: "POST", body: JSON.stringify({ delay_ms: 400, error_rate: 0.0 }) });
+      showInspector("Act 2: Injected 400ms Producer Overload", "400ms ACTIVE", "warn", [["Coordinator A", "probing 500ms"]], data);
+      logActivity("Inject 400ms Producer Overload", "ACTIVE", "warn");
+      setTimeout(refreshOverview, 900);
+    });
+    $("a2-clear-fault").addEventListener("click", async () => {
+      const { data } = await api("/api/demo/producer-fault", { method: "POST", body: JSON.stringify({ delay_ms: 0, error_rate: 0.0 }) });
+      showInspector("Act 2: Cleared Producer Overload", "RECOVERING", "ok", [["Delay", "0ms"]], data);
+      logActivity("Clear Producer Overload", "0ms", "ok");
+      setTimeout(refreshOverview, 900);
+    });
+    $("a2-low").addEventListener("click", () => runDataPlane("Act 2: Low-Priority Request (Local Shed)", {
+      path: "/api/v1/query",
+      method: "POST",
+      priority: "low",
+      payload: { consumer_id: "enclave-b-batch", dataset: "customer_summary", purpose: "analytics" },
+    }));
+    $("a2-crit").addEventListener("click", () => runDataPlane("Act 2: Critical-Priority Request", {
+      path: "/api/v1/query",
+      method: "POST",
+      priority: "critical",
+      payload: { consumer_id: "enclave-b-ops", dataset: "customer_summary", purpose: "operations" },
+    }));
+    $("a2-burst").addEventListener("click", async () => {
+      const { data } = await api("/api/dataplane/burst", { method: "POST", body: JSON.stringify({ count: 6, priority: "critical" }) });
+      const statuses = (data.results || []).map((r) => r.status);
+      const hit429 = statuses.includes(429);
+      showInspector("Act 2: 6x Critical Burst Test", hit429 ? "429 HIT" : "ALL 200", hit429 ? "warn" : "ok", [["Statuses", statuses.join(", ")]], data);
+      logActivity("6x Critical Burst", statuses.join(","), hit429 ? "warn" : "ok");
+      await refreshOverview();
+    });
+    $("a2-drift").addEventListener("click", async () => {
+      const { data } = await api("/api/control/policy-override", { method: "POST", body: JSON.stringify({ policy_hash: "drifted-demo-hash-deadbeef" }) });
+      showInspector("Act 2: Policy Hash Drifted -> Strict Mode", "STRICT 503", "danger", [["Mode", "PolicySyncRequest"]], data);
+      logActivity("Drift Coordinator B Hash", "STRICT", "danger");
+      setTimeout(refreshOverview, 500);
+    });
+    $("a2-restore-hash").addEventListener("click", async () => {
+      const { data } = await api("/api/control/policy-override", { method: "POST", body: JSON.stringify({ policy_hash: "" }) });
+      showInspector("Act 2: Restored Canonical Policy Hash", "CONVERGED", "ok", [["Mode", "NORMAL"]], data);
+      logActivity("Restore Canonical Hash", "NORMAL", "ok");
+      setTimeout(refreshOverview, 500);
+    });
+
+    // Act 3 handlers
+    $("a3-discover").addEventListener("click", async () => {
+      const q = $("a3-query").value.trim();
+      const { data } = await api(`/api/broker/discover?q=${encodeURIComponent(q)}`);
+      showInspector(`Act 3: Semantic Discovery ("${q}")`, `${data.count ?? 0} HITS`, "ok", [["Latency", `${data.latency_ms}ms`]], data);
+      logActivity(`Discover "${q}"`, `${data.count ?? 0} hits`, "info");
+    });
+
+    $("a3-audit-sandbox").addEventListener("click", async () => {
+      const checks = [
+        ["create_file", { Path: "adapters/generated/regional_order_totals.py" }, "adapters/generated/*.py"],
+        ["create_file", { Path: "certs/ca.key" }, "certs/ca.key"],
+        ["edit_file", { Path: "data-plane/envoy/gateway-a.yaml" }, "envoy/gateway-a.yaml"],
+        ["edit_file", { Path: "data-plane/ext-proc-rs/src/main.rs" }, "ext-proc-rs/main.rs"],
+        ["edit_file", { Path: "policy/policy_v1.json" }, "policy/policy_v1.json"],
+        ["run_command", { CommandLine: "cat /etc/passwd" }, "run_command (shell)"],
+      ];
+      const results = [];
+      for (const [tool, args, label] of checks) {
+        const { data } = await api("/api/broker/sandbox-check", { method: "POST", body: JSON.stringify({ tool, args }) });
+        results.push({ label, ...data });
+      }
+      $("sandbox-results").innerHTML = results.map((r) => `
+        <div class="sandbox-row">
+          <span>${esc(r.label)}</span>
+          <span class="badge ${r.allowed ? "ok" : "danger"}">${r.allowed ? "ALLOW" : "DENY"}</span>
+        </div>`).join("");
+      showInspector("Act 3: Antigravity SDK policy.deny_all() Audit", "ENFORCED", "ok", [["Checks", results.length]], results);
+      logActivity("Sandbox Policy Audit", "6/6 verified", "ok");
+    });
+
+    $("a3-propose").addEventListener("click", async () => {
+      const metric = $("a3-metric").value;
+      const { status, data } = await api("/api/broker/proposals", {
+        method: "POST",
+        body: JSON.stringify({ consumer_id: "enclave-b-finance", dataset: "customer_summary", metric_name: metric, purpose: "analytics" }),
+      });
+      showInspector(`Act 3: Proposal Created (${metric})`, `HTTP ${status}`, status < 300 ? "ok" : "danger", [["Branch", data.git?.branch || "--"]], data);
+      logActivity(`Propose ${metric}`, data.proposal_id || `HTTP ${status}`, "info");
+      await refreshOverview();
+    });
+
+    $("proposals-list").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+      const action = btn.dataset.action;
+      const pid = btn.dataset.id;
+      const adapter = btn.dataset.adapter;
+      const pr = (state.overview?.proposals || []).find((x) => x.proposal_id === pid);
+
+      if (action === "diff" && pr) {
+        openModal(`Git PR Diff: ${pr.git?.branch} (${pr.proposal_id})`, pr.git?.diff || "No diff");
+      } else if (action === "approve") {
+        const { data } = await api(`/api/broker/proposals/${pid}/approve`, { method: "POST", body: JSON.stringify({ approver: "ops-lead@console", ttl_seconds: 300 }) });
+        if (data.token) state.tokensByAdapter[data.adapter_id] = data.token;
+        showInspector(`Act 3: Approved & Deployed ${data.adapter_id}`, "DEPLOYED", "ok", [["Commit", (data.approved_commit_sha || "").slice(0, 12)]], data);
+        logActivity(`Approve ${data.adapter_id}`, "DEPLOYED", "ok");
+        await refreshOverview();
+      } else if (action === "rollback") {
+        const { data } = await api(`/api/broker/proposals/${pid}/rollback`, { method: "POST", body: JSON.stringify({ operator: "ops-lead@console" }) });
+        showInspector(`Act 3: One-Click Git Rollback (${data.adapter_id})`, "REVERTED", "warn", [["Revert", (data.rollback_commit_sha || "").slice(0, 12)]], data);
+        logActivity(`Rollback ${data.adapter_id}`, "REVERTED", "warn");
+        await refreshOverview();
+      } else if (action === "query-derived") {
+        await runDataPlane(`Act 3: Derived Query /api/v1/derived/${adapter}`, {
+          path: `/api/v1/derived/${adapter}`,
+          method: "GET",
+          token: state.tokensByAdapter[adapter] || "",
+        });
+      } else if (action === "wrong-scope") {
+        const other = adapter === "regional_order_totals" ? "status_counts" : "regional_order_totals";
+        await runDataPlane(`Act 3: Scope Check (${adapter} token -> ${other})`, {
+          path: `/api/v1/derived/${other}`,
+          method: "GET",
+          token: state.tokensByAdapter[adapter] || "",
+        });
+      }
+    });
+
+    // Act 4 handlers
+    async function triggerMonitorEvent(label, payload) {
+      const { data } = await api("/api/monitor/event", { method: "POST", body: JSON.stringify(payload) });
+      const tier = data.entries?.[0]?.tier || "OK";
+      showInspector(label, tier, tierBadgeClass(tier), [["Violations", data.violations_recorded ?? 0]], data);
+      logActivity(label, tier, tierBadgeClass(tier));
+      setTimeout(refreshOverview, 500);
+    }
+
+    $("a4-t1").addEventListener("click", () => triggerMonitorEvent("Act 4 Tier 1: Soft Latency Anomaly", { service: "gateway-a", latency_ms: 450 }));
+    $("a4-t2").addEventListener("click", () => triggerMonitorEvent("Act 4 Tier 2: Config Hash Drift -> PAUSE", { service: "gateway-a", policy_hash: "tampered-config-hash-badc0de" }));
+    $("a4-t3").addEventListener("click", () => triggerMonitorEvent("Act 4 Tier 3: Memory Leak (384 MiB) -> ROLLBACK", { service: "adapter-runtime", adapter_id: "regional_order_totals", memory_mb: 384 }));
+    $("a4-t4-dlp").addEventListener("click", () => triggerMonitorEvent("Act 4 Tier 4: DLP SSN Leak -> Scrub & QUARANTINE", { service: "adapter-runtime", payload_sample: "DEBUG leaked SSN 123-45-6789" }));
+    $("a4-t4-egress").addEventListener("click", async () => {
+      const { data } = await api("/api/monitor/egress-attack", { method: "POST", body: JSON.stringify({ destination: "https://exfil.attacker.example:443/drop" }) });
+      showInspector("Act 4 Tier 4: Unauthorized Egress OTLP -> QUARANTINE", "QUARANTINE", "danger", [["Dest", "exfil.attacker.example"]], data);
+      logActivity("Tier 4 Unauthorized Egress", "QUARANTINE", "danger");
+      setTimeout(refreshOverview, 600);
+    });
+    $("a4-recover").addEventListener("click", async () => {
+      const { data } = await api("/api/monitor/recover", { method: "POST", body: JSON.stringify({ operator: "sec-ops@console", reason: "operator verified remediation" }) });
+      showInspector("Act 4: Operator Break-Glass Recovery", "NORMAL", "ok", [["Posture", data.posture]], data);
+      logActivity("Operator Recovery", "NORMAL", "ok");
+      setTimeout(refreshOverview, 500);
+    });
+    $("a4-verify").addEventListener("click", async () => {
+      const { data } = await api("/api/monitor/audit/verify");
+      showInspector("Act 4: WORM Hash-Chain Verification", data.chain_valid ? "CHAIN VALID" : "INVALID", data.chain_valid ? "ok" : "danger", [["Entries", data.entry_count]], data);
+      logActivity("Verify WORM Chain", data.chain_valid ? `VALID (${data.entry_count})` : "TAMPERED", data.chain_valid ? "ok" : "danger");
+    });
+
+    $("worm-list").addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-worm-seq]");
+      if (!btn) return;
+      const seq = Number(btn.dataset.wormSeq);
+      const entry = (state.overview?.audit_entries || []).find((x) => x.seq === seq);
+      if (entry) openModal(`WORM Audit Entry #${seq} (${entry.tier} / ${entry.rule_id})`, entry);
+    });
+
+    // Guided 4-Act Autoplay
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    $("btn-autoplay").addEventListener("click", async () => {
+      if (state.busy) return;
+      state.busy = true;
+      $("btn-autoplay").disabled = true;
+      try {
+        switchTab("act1");
+        $("a1-valid").click(); await sleep(1200);
+        $("a1-schema").click(); await sleep(1100);
+        $("a1-denied").click(); await sleep(1100);
+
+        switchTab("act2");
+        $("a2-overload").click(); await sleep(1600);
+        $("a2-low").click(); await sleep(1100);
+        $("a2-crit").click(); await sleep(1200);
+        $("a2-clear-fault").click(); await sleep(1500);
+
+        switchTab("act3");
+        $("a3-discover").click(); await sleep(1000);
+        $("a3-audit-sandbox").click(); await sleep(1200);
+        const { data: prop } = await api("/api/broker/proposals", {
+          method: "POST",
+          body: JSON.stringify({ consumer_id: "enclave-b-demo", dataset: "customer_summary", metric_name: "regional_order_totals", purpose: "analytics" }),
+        });
+        logActivity("Guided: Propose Adapter", prop.proposal_id, "info");
+        await sleep(900);
+        const { data: app } = await api(`/api/broker/proposals/${prop.proposal_id}/approve`, {
+          method: "POST",
+          body: JSON.stringify({ approver: "guided-demo", ttl_seconds: 300 }),
+        });
+        state.tokensByAdapter[app.adapter_id] = app.token;
+        logActivity("Guided: One-Click Approve", "DEPLOYED", "ok");
+        await runDataPlane("Guided Act 3: Derived Metric Query", { path: `/api/v1/derived/${app.adapter_id}`, method: "GET", token: app.token });
+        await sleep(1200);
+
+        switchTab("act4");
+        await triggerMonitorEvent("Guided Act 4 Tier 3: Memory Leak -> Auto-Rollback", { service: "adapter-runtime", adapter_id: app.adapter_id, memory_mb: 384 });
+        await sleep(1100);
+        $("a4-verify").click();
+      } finally {
+        state.busy = false;
+        $("btn-autoplay").disabled = false;
+        await refreshOverview();
+      }
+    });
+
+    $("btn-refresh").addEventListener("click", refreshOverview);
+    refreshOverview();
+    setInterval(refreshOverview, 2500);
+  </script>
+</body>
+</html>

@@ -30,6 +30,9 @@ An intelligent, self-aware cross-enclave gateway and information broker PoC buil
 # 5. Phase 4: Verify Independent Monitor WORM audit log, 4-tier ladder & red-team auto-rollback/quarantine
 ./scripts/smoke-test-phase4.sh
 
-# 6. Inspect canonical policy bundle SHA-256 hash
+# 6. Run the narrated 4-Act live demo walkthrough & launch Operator Console (http://127.0.0.1:8088)
+./scripts/demo-walkthrough.sh
+
+# 7. Inspect canonical policy bundle SHA-256 hash
 ./scripts/policy-hash.sh
 ```

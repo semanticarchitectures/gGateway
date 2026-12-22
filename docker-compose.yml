@@ -24,6 +24,9 @@ networks:
   monitor_net:
     driver: bridge
     internal: true
+  demo_admin_net:
+    driver: bridge
+    internal: true
 
 services:
   # --- Enclave A (Producer + Data Plane + Control Plane Server) ---
@@ -37,6 +40,7 @@ services:
     networks:
       - enclave_a_net
       - telemetry_a_net
+      - demo_admin_net
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/healthz')"]
       interval: 5s
@@ -238,6 +242,30 @@ services:
     networks:
       - monitor_net
       - otel_host_net
+
+  # --- Single-Page Demo & Operator Console (:8088) ---
+  console:
+    build:
+      context: ./console
+    container_name: ggateway-console
+    environment:
+      PORT: "8088"
+      GATEWAY_B_URL: "http://gateway-b:8080"
+      COORD_B_URL: "http://coordinator-b:8090"
+      BROKER_URL: "http://broker-plane:8095"
+      MONITOR_URL: "http://monitor-daemon:8099"
+      PRODUCER_ADMIN_URL: "http://producer:9000"
+    ports:
+      - "127.0.0.1:8088:8088"
+    depends_on:
+      - gateway-b
+      - coordinator-b
+      - broker-plane
+      - monitor-daemon
+    networks:
+      - enclave_b_net
+      - monitor_net
+      - demo_admin_net
 
   # --- Observability (Sanitized OTel stream) ---
   otel-collector:
