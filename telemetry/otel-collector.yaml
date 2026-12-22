@@ -30,6 +30,14 @@ processors:
 exporters:
   debug:
     verbosity: detailed
+  otlphttp/monitor:
+    traces_endpoint: http://monitor-daemon:8099/otel/v1/traces
+    encoding: json
+    compression: none
+    sending_queue:
+      enabled: true
+    retry_on_failure:
+      enabled: false
   # Uncomment for Google Cloud Trace deployment:
   # googlecloud:
   #   project: ${env:GCP_PROJECT_ID}
@@ -39,4 +47,4 @@ service:
     traces:
       receivers: [otlp]
       processors: [memory_limiter, attributes/sanitize, batch]
-      exporters: [debug]
+      exporters: [debug, otlphttp/monitor]

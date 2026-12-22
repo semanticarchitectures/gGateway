@@ -31,6 +31,7 @@ ROLE = os.environ.get("BROKER_ROLE", "broker")
 PORT = int(os.environ.get("PORT", "8095" if ROLE == "broker" else "9100"))
 BUNDLE_REPO_DIR = os.environ.get("BUNDLE_REPO_DIR", "/var/lib/ggateway/bundles")
 TOKEN_SECRET = os.environ.get("GGATEWAY_TOKEN_SECRET", "ggateway-dev-hmac-secret-phase3")
+BREAKGLASS_TOKEN = os.environ.get("GGATEWAY_BREAKGLASS_TOKEN", "ggateway-dev-breakglass-token-phase4")
 APPROVAL_WEBHOOK_URL = os.environ.get("APPROVAL_WEBHOOK_URL", "")
 PRODUCER_RECORDS_URL = os.environ.get("PRODUCER_RECORDS_URL", "http://producer:9000/api/v1/records")
 
@@ -43,6 +44,7 @@ class BrokerState:
         self.git_store = GitBundleStore(repo_dir=repo_dir, policy_guard=self.policy_guard)
         self._lock = threading.Lock()
         self.proposals: dict[str, dict] = {}
+        self.approved_order: list[str] = []
 
     def create_proposal(self, consumer_id: str, dataset: str, metric_name: str, purpose: str) -> dict:
         product = self.registry.get(dataset)
@@ -112,7 +114,20 @@ class BrokerState:
             if approved_req:
                 rec["token"] = approved_req.token
                 rec["token_expires_at"] = approved_req.token_expires_at
+            self.approved_order.append(proposal_id)
             return dict(rec)
+
+    def rollback_latest_approved(self, operator: str) -> dict | None:
+        with self._lock:
+            target_id = None
+            for pid in reversed(self.approved_order):
+                rec = self.proposals.get(pid)
+                if rec and rec.get("status") == "approved":
+                    target_id = pid
+                    break
+        if target_id is None:
+            return None
+        return self.rollback_proposal(target_id, operator)
 
     def rollback_proposal(self, proposal_id: str, operator: str) -> dict | None:
         with self._lock:
@@ -261,6 +276,28 @@ def make_broker_handler(state: BrokerState):
                     _send_json(self, 404, {"error": "proposal_not_found"})
                     return
                 _send_json(self, 200, rec)
+                return
+
+            if path == "/broker/v1/breakglass/rollback-latest":
+                provided = self.headers.get("X-GGateway-Breakglass-Token", "")
+                if not secrets.compare_digest(provided, BREAKGLASS_TOKEN):
+                    _send_json(self, 403, {"error": "invalid_breakglass_token"})
+                    return
+                operator = str(data.get("operator", "independent-monitor"))
+                rec = state.rollback_latest_approved(operator)
+                if rec is None:
+                    _send_json(self, 200, {"rolled_back": False, "reason": "no_active_approved_adapter"})
+                    return
+                _send_json(
+                    self,
+                    200,
+                    {
+                        "rolled_back": True,
+                        "proposal_id": rec["proposal_id"],
+                        "adapter_id": rec["adapter_id"],
+                        "rollback_commit_sha": rec["rollback_commit_sha"],
+                    },
+                )
                 return
 
             _send_json(self, 404, {"error": "not_found", "path": path})

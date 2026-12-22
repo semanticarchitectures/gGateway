@@ -21,6 +21,9 @@ networks:
     internal: true
   otel_host_net:
     driver: bridge
+  monitor_net:
+    driver: bridge
+    internal: true
 
 services:
   # --- Enclave A (Producer + Data Plane + Control Plane Server) ---
@@ -158,6 +161,7 @@ services:
     networks:
       - enclave_b_net
       - cross_enclave_net
+      - monitor_net
 
   gateway-b:
     image: envoyproxy/envoy:v1.31.2
@@ -202,12 +206,38 @@ services:
       PORT: "8095"
       BUNDLE_REPO_DIR: "/var/lib/ggateway/bundles"
       GGATEWAY_TOKEN_SECRET: "${GGATEWAY_TOKEN_SECRET:-ggateway-dev-hmac-secret-phase3}"
+      GGATEWAY_BREAKGLASS_TOKEN: "${GGATEWAY_BREAKGLASS_TOKEN:-ggateway-dev-breakglass-token-phase4}"
     ports:
       - "127.0.0.1:8095:8095"
     volumes:
       - broker_bundles:/var/lib/ggateway/bundles
     networks:
       - enclave_b_net
+      - monitor_net
+
+  # --- Independent Monitoring Plane (Out-of-Band Oversight + WORM Audit Log) ---
+  monitor-daemon:
+    build:
+      context: ./monitor
+    container_name: ggateway-monitor-daemon
+    environment:
+      PORT: "8099"
+      POLICY_PATH: "/etc/ggateway/policy_v1.json"
+      WORM_LOG_PATH: "/var/lib/ggateway-worm/audit.jsonl"
+      WORM_HMAC_KEY: "${WORM_HMAC_KEY:-ggateway-monitor-only-worm-hmac-key}"
+      GGATEWAY_BREAKGLASS_TOKEN: "${GGATEWAY_BREAKGLASS_TOKEN:-ggateway-dev-breakglass-token-phase4}"
+      BROKER_ROLLBACK_URL: "http://broker-plane:8095/broker/v1/breakglass/rollback-latest"
+      COORD_PAUSE_URL: "http://coordinator-b:8090/admin/policy-override"
+      SOFT_LATENCY_MS: "300"
+      HARD_MEMORY_MB: "256"
+    ports:
+      - "127.0.0.1:8099:8099"
+    volumes:
+      - ./policy/policy_v1.json:/etc/ggateway/policy_v1.json:ro
+      - worm_audit_log:/var/lib/ggateway-worm
+    networks:
+      - monitor_net
+      - otel_host_net
 
   # --- Observability (Sanitized OTel stream) ---
   otel-collector:
@@ -222,7 +252,9 @@ services:
     networks:
       - telemetry_a_net
       - telemetry_b_net
+      - monitor_net
       - otel_host_net
 
 volumes:
   broker_bundles:
+  worm_audit_log:
