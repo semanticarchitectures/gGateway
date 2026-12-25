@@ -5,6 +5,7 @@ An intelligent, self-aware cross-enclave gateway and information broker PoC buil
 ## Key Documents
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — Data plane, control plane, broker plane, and independent monitoring design.
 - [`DEVELOPMENT_PLAN.md`](./DEVELOPMENT_PLAN.md) — 6-week, 4-phase PoC roadmap and GCP/Antigravity cost estimate.
+- [`DEMO_GUIDE.md`](./DEMO_GUIDE.md) — Detailed technical and presenter walkthrough of the 4-Act live demo and Operator Console.
 - [`proto/peer_v1.proto`](./proto/peer_v1.proto) — Peer-negotiation gRPC contract.
 
 ## Quick Vision
